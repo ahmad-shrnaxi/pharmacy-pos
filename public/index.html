@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ku" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>سیستەمێ دەرمانخانەیێ - POS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @media print {
+            body * { visibility: hidden; }
+            #receiptArea, #receiptArea * { visibility: visible; }
+            #receiptArea { position: absolute; left: 0; top: 0; width: 100%; }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 p-4 font-sans">
+
+    <div class="max-w-7xl mx-auto">
+        <h1 class="text-3xl font-bold text-blue-700 mb-6 text-center">سیستەمێ فرۆتنا دەرمانان (Pharmacy POS)</h1>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- بەشا چەپ/ناڤەڕاست: گەڕیان، دەرمان و مەخزەن -->
+            <div class="lg:col-span-2 space-y-6">
+                
+                <!-- زێدەکرنا دەرمانی بۆ مەخزەنی -->
+                <div class="bg-white p-4 rounded-lg shadow">
+                    <h2 class="text-lg font-bold mb-3 text-gray-700">➕ زێدەکرنا دەرمانەکی نوو بۆ مەخزەنی</h2>
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-2">
+                        <input type="text" id="medName" placeholder="ناڤێ دەرمانی" class="p-2 border rounded">
+                        <input type="number" id="medPrice" placeholder="بها (IQD)" class="p-2 border rounded">
+                        <input type="number" id="medQty" placeholder="ژمارە (دانە)" class="p-2 border rounded">
+                        <button onclick="addMedicine()" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 font-bold">تۆمارکرن</button>
+                    </div>
+                </div>
+
+                <!-- گەڕیان و لیستا دەرمانان -->
+                <div class="bg-white p-4 rounded-lg shadow">
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 class="text-lg font-bold text-gray-700">💊 لیستا دەرمانان</h2>
+                        <input type="text" id="searchBox" onkeyup="renderMedicines()" placeholder="گەڕیان ب ناڤی..." class="p-2 border rounded w-1/2">
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full border-collapse border border-gray-200">
+                            <thead>
+                                <tr class="bg-blue-50 text-gray-700">
+                                    <th class="border p-2">ناڤێ دەرمانی</th>
+                                    <th class="border p-2">بها</th>
+                                    <th class="border p-2">د مەخزەنی دا</th>
+                                    <th class="border p-2">کردار</th>
+                                </tr>
+                            </thead>
+                            <tbody id="medTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- بەشا سەلێ (POS Cart) -->
+            <div class="bg-white p-4 rounded-lg shadow flex flex-col justify-between h-fit">
+                <div>
+                    <h2 class="text-xl font-bold text-green-700 mb-4 border-b pb-2">🛒 سەلا فرۆتنێ (وەسل)</h2>
+                    
+                    <div id="cartItems" class="space-y-2 mb-4 max-h-80 overflow-y-auto">
+                        <p class="text-gray-400 text-center py-4">چ دەرمان نەهاتینە هەلبژارتن</p>
+                    </div>
+                </div>
+
+                <div class="border-t pt-4">
+                    <div class="flex justify-between text-xl font-bold mb-4">
+                        <span>کۆیێ گشتی:</span>
+                        <span id="cartTotal" class="text-green-600">0 IQD</span>
+                    </div>
+
+                    <button onclick="checkout()" class="w-full bg-green-600 text-white py-3 rounded-lg text-lg font-bold hover:bg-green-700 transition">
+                        ✅ تەمامکرنا فرۆتنێ و چاپکرنا وەسلێ
+                    </button>
+                    <button onclick="clearCart()" class="w-full mt-2 bg-red-100 text-red-600 py-2 rounded-lg text-sm font-bold hover:bg-red-200">
+                        🗑️ پاککرنا سەلێ
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- بەشا وەسلێ (بتنێ ل دەمێ چاپکرنێ دیار دبیت) -->
+    <div id="receiptArea" class="hidden p-6 max-w-sm mx-auto bg-white text-black font-mono text-sm">
+        <h2 class="text-center text-xl font-bold mb-1">دەرمانخانە</h2>
+        <p class="text-center text-xs mb-4 border-b pb-2" id="receiptDate"></p>
+        <div id="receiptItems" class="space-y-1 mb-4 border-b pb-2"></div>
+        <div class="flex justify-between font-bold text-base">
+            <span>کۆیێ گشتی:</span>
+            <span id="receiptTotal"></span>
+        </div>
+        <p class="text-center text-xs mt-6">سوپاس بۆ سەرەدانا تە، ب سلامەتی!</p>
+    </div>
+
+    <script>
+        let allMedicines = [];
+        let cart = [];
+
+        async function fetchMedicines() {
+            const res = await fetch('/api/medicines');
+            allMedicines = await res.json();
+            renderMedicines();
+        }
+
+        function renderMedicines() {
+            const query = document.getElementById('searchBox').value.toLowerCase();
+            const tbody = document.getElementById('medTableBody');
+            tbody.innerHTML = '';
+
+            allMedicines
+                .filter(m => m.name.toLowerCase().includes(query))
+                .forEach(med => {
+                    const outOfStock = med.quantity <= 0;
+                    tbody.innerHTML += `
+                        <tr class="hover:bg-gray-50">
+                            <td class="border p-2 font-semibold">${med.name}</td>
+                            <td class="border p-2 text-center">${med.price.toLocaleString()} IQD</td>
+                            <td class="border p-2 text-center ${outOfStock ? 'text-red-600 font-bold' : ''}">${med.quantity}</td>
+                            <td class="border p-2 text-center">
+                                <button onclick="addToCart(${med.id})" ${outOfStock ? 'disabled' : ''} 
+                                    class="px-3 py-1 rounded text-white text-sm ${outOfStock ? 'bg-gray-300 cursor-not-allowed' : 'bg-green-600 hover:bg-green-700'}">
+                                    + زێدەکرن
+                                </button>
+                            </td>
+                        </tr>`;
+                });
+        }
+
+        async function addMedicine() {
+            const name = document.getElementById('medName').value.trim();
+            const price = parseFloat(document.getElementById('medPrice').value);
+            const quantity = parseInt(document.getElementById('medQty').value);
+
+            if (!name || isNaN(price) || isNaN(quantity)) return alert('تکایە هەمی خانان ب دروستی پڕ بکە!');
+
+            await fetch('/api/medicines', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name, price, quantity })
+            });
+
+            document.getElementById('medName').value = '';
+            document.getElementById('medPrice').value = '';
+            document.getElementById('medQty').value = '';
+            fetchMedicines();
+        }
+
+        function addToCart(id) {
+            const med = allMedicines.find(m => m.id === id);
+            if (!med) return;
+
+            const existing = cart.find(item => item.id === id);
+            if (existing) {
+                if (existing.qty >= med.quantity) return alert('ژمارا دەرمانی د مەخزەنی دا بەسە بۆ ڤێ چەندێ!');
+                existing.qty++;
+            } else {
+                cart.push({ id: med.id, name: med.name, price: med.price, qty: 1 });
+            }
+            renderCart();
+        }
+
+        function removeFromCart(id) {
+            cart = cart.filter(item => item.id !== id);
+            renderCart();
+        }
+
+        function clearCart() {
+            cart = [];
+            renderCart();
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cartItems');
+            const totalEl = document.getElementById('cartTotal');
+
+            if (cart.length === 0) {
+                container.innerHTML = '<p class="text-gray-400 text-center py-4">چ دەرمان نەهاتینە هەلبژارتن</p>';
+                totalEl.innerText = '0 IQD';
+                return;
+            }
+
+            let total = 0;
+            container.innerHTML = '';
+
+            cart.forEach(item => {
+                const sub = item.price * item.qty;
+                total += sub;
+                container.innerHTML += `
+                    <div class="flex justify-between items-center bg-gray-50 p-2 rounded border">
+                        <div>
+                            <div class="font-bold text-sm">${item.name}</div>
+                            <div class="text-xs text-gray-500">${item.qty} × ${item.price.toLocaleString()} IQD</div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-sm">${sub.toLocaleString()}</span>
+                            <button onclick="removeFromCart(${item.id})" class="text-red-500 hover:text-red-700 font-bold">✕</button>
+                        </div>
+                    </div>`;
+            });
+
+            totalEl.innerText = `${total.toLocaleString()} IQD`;
+        }
+
+        async function checkout() {
+            if (cart.length === 0) return alert('سەلە ڤالایە!');
+
+            const total = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+
+            const res = await fetch('/api/sell', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cart, total })
+            });
+
+            const data = await res.json();
+            if (data.success) {
+                // ئامادەکرنا وەسلێ بۆ چاپکرنێ
+                document.getElementById('receiptDate').innerText = `وەسلا ژمارە: #${data.saleId} | ${data.date}`;
+                const rItems = document.getElementById('receiptItems');
+                rItems.innerHTML = '';
+                cart.forEach(item => {
+                    rItems.innerHTML += `<div class="flex justify-between"><span>${item.name} (x${item.qty})</span><span>${(item.price * item.qty).toLocaleString()}</span></div>`;
+                });
+                document.getElementById('receiptTotal').innerText = `${total.toLocaleString()} IQD`;
+
+                // چاپکرن
+                document.getElementById('receiptArea').classList.remove('hidden');
+                window.print();
+                document.getElementById('receiptArea').classList.add('hidden');
+
+                // پاککرن و نویکرنا مەخزەنی
+                cart = [];
+                renderCart();
+                fetchMedicines();
+            }
+        }
+
+        fetchMedicines();
+    </script>
+</body>
+</html>

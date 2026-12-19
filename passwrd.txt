@@ -1,0 +1,6 @@
+Project ID    Reference used in APIs and URLs.     -  (      zvzdxdnbyfoidhtdcbgq         )
+
+
+Project region    West EU (Ireland)   -     (      eu-west-1       )
+
+Ahmad@1992aaa
